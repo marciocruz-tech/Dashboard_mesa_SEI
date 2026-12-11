@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Consulta SEI - CGGP | Detran-SP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        detran: {
+                            50: '#f0f7fd',
+                            100: '#e1effa',
+                            200: '#c2e0f5',
+                            300: '#94c9ee',
+                            400: '#5caee4',
+                            500: '#005ca9',
+                            600: '#005094',
+                            700: '#014076',
+                            800: '#012f57',
+                            900: '#00213f',
+                            accent: '#3291d1'
+                        }
+                    },
+                    fontFamily: { sans: ['Inter', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f6f9; color: #1e293b; }
+        .status-andamento { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .status-pendente { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+        .status-concluido { background: #eff6ff; color: #005ca9; border: 1px solid #bfdbfe; }
+        .status-arquivado { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .status-default { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+        #toast { transition: opacity 0.3s, transform 0.3s; }
+        .fade-in { animation: fadeIn 0.35s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .table-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
+        .table-scroll::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        .table-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .container-wide { max-width: 100%; }
+        #tabela-demandas th.col-assunto, #tabela-demandas td.col-assunto { min-width: 220px; max-width: 360px; }
+        #tabela-demandas td.col-assunto { white-space: normal; word-break: break-word; line-height: 1.3; }
+        #tabela-demandas th.col-proc, #tabela-demandas td.col-proc { min-width: 155px; white-space: nowrap; }
+        #tabela-demandas thead { position: sticky; top: 0; z-index: 10; }
+        #tabela-demandas thead th { background-color: #014076; }
+        .modal-backdrop { background: rgba(15, 23, 42, 0.45); }
+    </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col text-xs">
+
+<header class="bg-white text-slate-800 shadow-sm border-b border-slate-200 sticky top-0 z-50 shrink-0">
+    <div class="h-1 w-full bg-gradient-to-r from-detran-700 via-detran-500 to-detran-accent"></div>
+    <div class="container-wide mx-auto px-3 sm:px-5 py-2 sm:py-2.5 flex flex-col md:flex-row justify-between items-center gap-2">
+        <div class="flex items-center space-x-3 sm:space-x-4">
+            <a href="./" class="flex items-center focus:outline-none transition-transform hover:opacity-95 shrink-0" title="Detran-SP">
+                <img src="./logo-detran.png" alt="Logo DETRAN-SP" class="h-12 sm:h-14 w-auto object-contain">
+            </a>
+            <div class="border-l-2 border-detran-200 pl-3 sm:pl-4 py-0.5">
+                <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs sm:text-sm">
+                    <span class="font-extrabold uppercase tracking-wider text-detran-700">CGGP</span>
+                    <span class="text-slate-300 font-light">|</span>
+                    <span class="font-bold text-detran-600 flex items-center gap-1.5">
+                        <i class="fa-solid fa-shield-halved text-detran-accent text-xs"></i>Mesa SEI
+                    </span>
+                    <span class="text-slate-300 font-light hidden sm:inline">|</span>
+                    <span class="text-slate-600 font-medium hidden sm:inline">Coordenadoria Geral de Gestão de Pessoas</span>
+                </div>
+                <span class="text-[10px] text-slate-400 block leading-tight mt-0.5">Governo do Estado de São Paulo · Painel de Consulta (Somente Leitura)</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-2 justify-end shrink-0">
+            <span class="text-[11px] bg-detran-50 text-detran-700 border border-detran-200 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 shadow-xs">
+                <i class="fa-solid fa-eye text-detran-500"></i> Consulta
+            </span>
+            <span class="text-[11px] bg-slate-50 text-slate-600 border border-slate-200 px-3 py-1 rounded-lg font-medium flex items-center gap-1.5 shadow-xs">
+                <i class="fa-regular fa-calendar-days text-detran-500"></i>
+                <span id="data-atual"></span>
+            </span>
+        </div>
+    </div>
+</header>
+
+<main class="flex-1 min-h-0 flex flex-col container-wide w-full mx-auto px-3 sm:px-5 py-2.5 gap-2.5 overflow-hidden">
+    <div class="shrink-0 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+        <div>
+            <h1 class="text-base sm:text-lg font-bold text-detran-800 tracking-tight leading-tight">Acompanhamento e Governança SEI</h1>
+            <p class="text-[11px] text-slate-500 mt-0.5">Espelho de consulta · clique nos cards para filtrar ou no botão Link para abrir no SEI-SP</p>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <button type="button" id="card-kpi-total" class="bg-white rounded-xl border border-slate-200 px-3 py-1.5 shadow-xs text-left transition hover:border-detran-500 cursor-pointer" title="Clique para filtrar demandas ativas">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Total Ativos</p>
+                    <i class="fa-solid fa-list-check text-[10px] text-detran-700"></i>
+                </div>
+                <p class="text-lg font-extrabold text-detran-700 leading-tight" id="kpi-total">0</p>
+                <p class="text-[9px] text-slate-400">Exclui arquivados</p>
+            </button>
+            <button type="button" id="card-kpi-andamento" class="bg-white rounded-xl border border-slate-200 px-3 py-1.5 shadow-xs text-left transition hover:border-emerald-500 cursor-pointer" title="Clique para filtrar em andamento">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Em Andamento</p>
+                    <i class="fa-solid fa-spinner text-[10px] text-emerald-600"></i>
+                </div>
+                <p class="text-lg font-extrabold text-emerald-600 leading-tight" id="kpi-andamento">0</p>
+                <p class="text-[9px] text-slate-400">Em tramitação</p>
+            </button>
+            <button type="button" id="card-kpi-pendente" class="bg-white rounded-xl border border-slate-200 px-3 py-1.5 shadow-xs text-left transition hover:border-amber-500 cursor-pointer" title="Clique para filtrar pendentes">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Pendentes</p>
+                    <i class="fa-solid fa-clock-rotate-left text-[10px] text-amber-600"></i>
+                </div>
+                <p class="text-lg font-extrabold text-amber-600 leading-tight" id="kpi-pendente">0</p>
+                <p class="text-[9px] text-slate-400">Aguardando ação</p>
+            </button>
+            <div class="bg-white rounded-xl border border-slate-200 px-3 py-1.5 shadow-xs">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Com Prazo</p>
+                    <i class="fa-regular fa-calendar-check text-[10px] text-blue-600"></i>
+                </div>
+                <p class="text-lg font-extrabold text-blue-600 leading-tight" id="kpi-prazo">0</p>
+                <p class="text-[9px] text-slate-400">Prazo definido</p>
+            </div>
+            <button type="button" id="card-kpi-arquivados" class="bg-white rounded-xl border border-slate-200 px-3 py-1.5 shadow-xs text-left transition hover:border-slate-500 cursor-pointer" title="Clique para consultar processos arquivados">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-600">Arquivados</p>
+                    <i class="fa-solid fa-box-archive text-[10px] text-slate-500"></i>
+                </div>
+                <p class="text-lg font-extrabold text-slate-700 leading-tight" id="kpi-arquivados">0</p>
+                <p class="text-[9px] text-slate-400">Fora da soma ativa</p>
+            </button>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden p-3 fade-in">
+        <div class="shrink-0 flex flex-col sm:flex-row gap-2 mb-2.5">
+            <div class="relative flex-grow">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400"><i class="fa-solid fa-magnifying-glass text-[11px]"></i></span>
+                <input type="text" id="filtro-busca" placeholder="Buscar por ID, Protocolo, assunto, coordenadoria, atribuição, etiqueta..."
+                       class="w-full text-xs bg-slate-50 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500">
+            </div>
+            <select id="filtro-status" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500 min-w-[185px]">
+                <option value="">Status: Ativos (padrão)</option>
+                <option value="ARQUIVADO">Arquivados</option>
+                <option value="TODOS_INCLUINDO_ARQUIVADOS">Todos os Processos</option>
+                <option disabled class="text-slate-300">──────────</option>
+            </select>
+            <select id="filtro-situacao" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500 min-w-[195px]">
+                <option value="">Situação Controle: Todas</option>
+            </select>
+            <button type="button" id="btn-limpar-filtros" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 whitespace-nowrap"><i class="fa-solid fa-filter-circle-xmark mr-1"></i>Limpar</button>
+            <label class="text-xs px-3 py-1.5 rounded-lg border border-detran-200 bg-detran-50 text-detran-700 hover:bg-detran-100 font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5" title="Opcional: carregar manualmente um arquivo .xlsx local">
+                <i class="fa-solid fa-file-excel text-emerald-600"></i>Carregar .xlsx
+                <input type="file" id="input-xlsx-local" accept=".xlsx,.xls" class="sr-only">
+            </label>
+        </div>
+
+        <div class="flex-1 min-h-0 overflow-auto table-scroll rounded-lg border border-slate-200">
+            <table id="tabela-demandas" class="w-full text-left text-xs border-collapse min-w-[1200px]">
+                <thead class="bg-detran-700 text-white text-[11px] uppercase tracking-wider">
+                    <tr>
+                        <th class="py-2 px-2.5 font-semibold text-center w-16">ID</th>
+                        <th class="py-2 px-2.5 font-semibold col-proc">Protocolo (Processo SEI)</th>
+                        <th class="py-2 px-2.5 font-semibold text-center w-24">Link</th>
+                        <th class="py-2 px-2.5 font-semibold">Recebimento</th>
+                        <th class="py-2 px-2.5 font-semibold col-assunto">Assunto (Especificação)</th>
+                        <th class="py-2 px-2.5 font-semibold">Coordenadoria</th>
+                        <th class="py-2 px-2.5 font-semibold">Atribuição</th>
+                        <th class="py-2 px-2.5 font-semibold">Status</th>
+                        <th class="py-2 px-2.5 font-semibold">Situação Controle</th>
+                        <th class="py-2 px-2.5 font-semibold">Prazo</th>
+                        <th class="py-2 px-2.5 font-semibold">Etiqueta</th>
+                        <th class="py-2 px-2.5 font-semibold text-center">Detalhes</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-demandas" class="divide-y divide-slate-100 bg-white">
+                    <tr>
+                        <td colspan="12" class="py-12 text-center text-slate-400">
+                            <i class="fa-solid fa-spinner fa-spin text-2xl mb-2 block text-detran-500"></i>
+                            Carregando dados da planilha...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="shrink-0 flex justify-between items-center text-[11px] text-slate-500 mt-2">
+            <p>Exibindo <span id="count-visivel" class="font-semibold text-detran-700">0</span> registro(s)</p>
+            <p id="fonte-dados" class="text-[10px] text-slate-400">Fonte: dados.xlsx</p>
+        </div>
+    </div>
+</main>
+
+<footer class="shrink-0 bg-white border-t border-slate-200 py-1.5 px-4 text-center text-[11px] text-slate-500">
+    <span class="font-semibold text-slate-700">Detran-SP — CGGP</span> · Painel de Consulta SEI (Somente Leitura)
+</footer>
+
+<!-- Modal Detalhes Wide (Somente Leitura) -->
+<div id="modal-detalhes" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 sm:p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[96vw] max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="bg-detran-700 text-white px-5 py-3 flex justify-between items-center shrink-0">
+            <h3 class="font-semibold text-sm flex items-center gap-2"><i class="fa-solid fa-eye"></i>Detalhes do Processo (Somente Leitura)</h3>
+            <button type="button" id="modal-det-fechar" class="text-white/80 hover:text-white text-lg leading-none">&times;</button>
+        </div>
+        <div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200">
+                <div>
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase">ID</span>
+                    <p id="det-id" class="font-mono text-xs font-bold text-detran-700"></p>
+                </div>
+                <div class="sm:col-span-2">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase">Protocolo (Processo SEI)</span>
+                    <p id="det-proc" class="font-mono text-xs font-semibold text-detran-700"></p>
+                </div>
+                <div>
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase">Recebimento</span>
+                    <p id="det-receb" class="text-xs text-slate-600"></p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="md:col-span-2 bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-1">Link do Processo no SEI-SP</span>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="det-link" readonly class="w-full text-xs font-mono bg-transparent text-slate-700 focus:outline-none">
+                        <a id="det-abrir-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden shrink-0 px-2.5 py-1 rounded-md bg-detran-600 text-white text-[11px] font-semibold hover:bg-detran-700">Abrir SEI <i class="fa-solid fa-arrow-up-right-from-square text-[9px] ml-1"></i></a>
+                    </div>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-1">Tipo do Processo</span>
+                    <p id="det-tipo" class="text-xs text-slate-700"></p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="md:col-span-2 bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-1">Assunto (Especificação)</span>
+                    <p id="det-assunto" class="text-xs text-slate-700 whitespace-pre-wrap"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-1">Observações</span>
+                    <p id="det-observacoes" class="text-xs text-slate-700 whitespace-pre-wrap"></p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Coordenadoria</span>
+                    <p id="det-coord" class="text-xs font-medium text-slate-800"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Status</span>
+                    <p id="det-status" class="text-xs font-medium text-slate-800"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Prazo</span>
+                    <p id="det-prazo" class="text-xs font-medium text-slate-800"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Etiqueta</span>
+                    <p id="det-etiqueta" class="text-xs font-medium text-slate-800"></p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Atribuição</span>
+                    <p id="det-atribuicao" class="text-xs text-slate-700"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Situação no Controle</span>
+                    <p id="det-situacao" class="text-xs text-slate-700"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Status SEI</span>
+                    <p id="det-status-sei" class="text-xs text-slate-700"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Unidade de Envio</span>
+                    <p id="det-unidade-envio" class="text-xs text-slate-700"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Data de Envio</span>
+                    <p id="det-data-envio" class="text-xs text-slate-700"></p>
+                </div>
+                <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5">
+                    <span class="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Documento Incluído</span>
+                    <p id="det-documento" class="text-xs text-slate-700"></p>
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-2 border-t border-slate-100">
+                <button type="button" id="modal-det-ok" class="px-4 py-1.5 rounded-lg bg-detran-700 text-white text-xs font-semibold hover:bg-detran-600">Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Link SEI -->
+<div id="modal-link-sei" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+        <div class="bg-detran-700 text-white px-5 py-3.5 flex justify-between items-center rounded-t-2xl">
+            <h3 class="font-semibold text-sm flex items-center gap-2"><i class="fa-solid fa-arrow-up-right-from-square text-detran-accent"></i> Processo SEI Conectado</h3>
+            <button type="button" id="modal-link-fechar" class="text-white/80 hover:text-white text-lg">&times;</button>
+        </div>
+        <div class="p-5 space-y-4">
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <p class="text-[10px] uppercase font-bold text-slate-500">Identificador e Protocolo</p>
+                <p id="view-link-proc" class="font-mono text-xs font-bold text-detran-700 mt-0.5"></p>
+            </div>
+            <div>
+                <label class="block text-[10px] uppercase font-bold text-slate-500 mb-1">URL Direta no SEI</label>
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2 rounded-xl">
+                    <input type="text" id="view-link-url" readonly class="text-xs font-mono text-slate-700 flex-grow bg-transparent border-none focus:outline-none">
+                    <button type="button" id="btn-copiar-link-url" class="px-2.5 py-1 text-xs rounded-lg bg-white border border-slate-300 hover:bg-slate-100 transition shadow-xs">Copiar</button>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" id="modal-link-cancelar" class="px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-600 hover:bg-slate-50">Fechar</button>
+                <a id="btn-abrir-sei-direto" href="#" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl bg-detran-700 text-white text-xs font-semibold hover:bg-detran-600 flex items-center gap-1.5 shadow-sm">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Abrir no SEI-SP
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="fixed bottom-6 right-6 max-w-sm bg-white border border-slate-200 shadow-lg rounded-xl px-4 py-3 text-sm opacity-0 pointer-events-none z-[70] flex items-start gap-3">
+    <i id="toast-icon" class="mt-0.5"></i>
+    <div>
+        <p id="toast-title" class="font-semibold text-slate-800"></p>
+        <p id="toast-msg" class="text-slate-600 text-xs mt-0.5"></p>
+    </div>
+</div>
+
+<script>
+document.getElementById('data-atual').textContent = new Date().toLocaleDateString('pt-BR');
+
+let DADOS = [];
+
+function esc(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function classificarStatus(texto) {
+    if (!texto || texto === '—') return 'status-default';
+    const s = texto.toUpperCase();
+    if (s.includes('ANDAMENTO')) return 'status-andamento';
+    if (s.includes('PENDENTE')) return 'status-pendente';
+    if (s.includes('CONCLU')) return 'status-concluido';
+    if (s.includes('ARQUIV')) return 'status-arquivado';
+    return 'status-default';
+}
+
+function showToast(title, msg, tipo) {
+    const toast = document.getElementById('toast');
+    document.getElementById('toast-title').textContent = title;
+    document.getElementById('toast-msg').textContent = msg;
+    document.getElementById('toast-icon').className = 'mt-0.5 ' + (tipo === 'success' ? 'fa-solid fa-circle-check text-emerald-500' : tipo === 'error' ? 'fa-solid fa-circle-xmark text-red-500' : 'fa-solid fa-circle-info text-detran-accent');
+    toast.classList.remove('opacity-0', 'pointer-events-none');
+    setTimeout(() => toast.classList.add('opacity-0', 'pointer-events-none'), 3500);
+}
+
+function popularFiltros(rows) {
+    const selStatus = document.getElementById('filtro-status');
+    while (selStatus.options.length > 4) selStatus.remove(4);
+    const statuses = [...new Set(rows.map(r => r.status).filter(v => v && !v.toUpperCase().includes('ARQUIV')))].sort();
+    statuses.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        selStatus.appendChild(opt);
+    });
+
+    const selSit = document.getElementById('filtro-situacao');
+    while (selSit.options.length > 1) selSit.remove(1);
+    const sits = [...new Set(rows.map(r => r.situacao_controle).filter(Boolean))].sort();
+    sits.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        selSit.appendChild(opt);
+    });
+}
+
+function recalcularKpis(rows) {
+    let ativos = 0, andamento = 0, pendente = 0, comPrazo = 0, arquivados = 0;
+    rows.forEach(r => {
+        const st = (r.status || '').toUpperCase();
+        if (st.includes('ARQUIV')) {
+            arquivados++;
+        } else {
+            ativos++;
+            if (st.includes('ANDAMENTO')) andamento++;
+            if (st.includes('PENDENTE')) pendente++;
+            const prazo = (r.prazo || '').trim();
+            if (prazo && !prazo.toLowerCase().includes('nao ha') && !prazo.toLowerCase().includes('não há') && prazo !== '—') comPrazo++;
+        }
+    });
+    document.getElementById('kpi-total').textContent = ativos;
+    document.getElementById('kpi-andamento').textContent = andamento;
+    document.getElementById('kpi-pendente').textContent = pendente;
+    document.getElementById('kpi-prazo').textContent = comPrazo;
+    document.getElementById('kpi-arquivados').textContent = arquivados;
+}
+
+function renderTabela(rows) {
+    const tbody = document.getElementById('tbody-demandas');
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="12" class="py-12 text-center text-slate-400"><i class="fa-regular fa-folder-open text-3xl mb-2 block"></i>Nenhum registro encontrado.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map((d, idx) => {
+        const linkBtn = d.link
+            ? `<button type="button" class="btn-abrir-link inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-detran-600 text-white hover:bg-detran-700 transition" data-idx="${idx}" title="Abrir processo no SEI-SP"><i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i> Link</button>`
+            : `<span class="text-slate-400">—</span>`;
+        const etqHtml = d.etiqueta
+            ? `<span class="text-[10px] bg-detran-50 text-detran-700 border border-detran-100 px-1.5 py-0.5 rounded font-medium">${esc(d.etiqueta)}</span>`
+            : `<span class="text-slate-400">—</span>`;
+        return `
+        <tr class="hover:bg-detran-50/50 transition demanda-row" data-idx="${idx}">
+            <td class="py-1.5 px-2.5 text-center">
+                <span class="inline-flex font-mono text-[11px] font-bold text-detran-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">#${esc(d.id)}</span>
+            </td>
+            <td class="py-1.5 px-2.5 font-mono text-[11px] font-semibold text-detran-700 col-proc">${esc(d.proc_sei)}</td>
+            <td class="py-1.5 px-2.5 text-center whitespace-nowrap">${linkBtn}</td>
+            <td class="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">${esc(d.data_recebimento) || '—'}</td>
+            <td class="py-1.5 px-2.5 text-slate-700 col-assunto">${esc(d.assunto) || '—'}</td>
+            <td class="py-1.5 px-2.5 text-slate-700">${esc(d.coordenadoria) || '—'}</td>
+            <td class="py-1.5 px-2.5 text-slate-600 text-[11px]">${esc(d.atribuicao) || '—'}</td>
+            <td class="py-1.5 px-2.5"><span class="inline-flex text-[10px] font-semibold px-2 py-0.5 rounded-full ${classificarStatus(d.status)}">${esc(d.status) || '—'}</span></td>
+            <td class="py-1.5 px-2.5 text-slate-600 text-[11px]">${esc(d.situacao_controle) || '—'}</td>
+            <td class="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">${esc(d.prazo) || '—'}</td>
+            <td class="py-1.5 px-2.5">${etqHtml}</td>
+            <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                <button type="button" class="btn-detalhes text-detran-700 hover:text-detran-accent hover:bg-detran-50 rounded-md px-2 py-1 transition" data-idx="${idx}" title="Ver detalhes completos">
+                    <i class="fa-solid fa-eye"></i>
+                </button>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+function aplicarFiltros() {
+    const q = (document.getElementById('filtro-busca').value || '').toLowerCase().trim();
+    const st = (document.getElementById('filtro-status').value || '').toUpperCase();
+    const sit = (document.getElementById('filtro-situacao').value || '').toUpperCase();
+    let visiveis = 0;
+
+    document.querySelectorAll('.demanda-row').forEach(tr => {
+        const d = DADOS[Number(tr.dataset.idx)];
+        const rowStatus = (d.status || '').toUpperCase();
+        const isArq = rowStatus.includes('ARQUIV');
+
+        let matchStatus = false;
+        if (st === '') matchStatus = !isArq;
+        else if (st === 'TODOS_INCLUINDO_ARQUIVADOS') matchStatus = true;
+        else if (st.includes('ARQUIV')) matchStatus = isArq;
+        else matchStatus = rowStatus === st;
+
+        const matchSit = !sit || (d.situacao_controle || '').toUpperCase() === sit;
+        const texto = [
+            d.id, d.proc_sei, d.link, d.assunto, d.coordenadoria,
+            d.etiqueta, d.status, d.atribuicao, d.unidade_envio,
+            d.observacoes, d.situacao_controle
+        ].join(' ').toLowerCase();
+        const matchBusca = !q || texto.includes(q);
+
+        const ok = matchStatus && matchSit && matchBusca;
+        tr.style.display = ok ? '' : 'none';
+        if (ok) visiveis++;
+    });
+    document.getElementById('count-visivel').textContent = visiveis;
+}
+
+function carregarWorkbook(arrayBuffer, nomeFonte) {
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+    const sheetName = wb.SheetNames.includes('Dados Mesa SEI') ? 'Dados Mesa SEI' : wb.SheetNames[0];
+    const json = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+
+    DADOS = json.map(r => {
+        const idVal = String(r['ID'] || '').trim();
+        let linkVal = String(r['Link SEI'] || r['Link'] || '').trim();
+        if (!linkVal && /^\d+$/.test(idVal) && Number(idVal) >= 100000) {
+            linkVal = `https://sei.sp.gov.br/sei/controlador.php?acao=procedimento_trabalhar&id_procedimento=${idVal}`;
+        }
+        return {
+            id: idVal,
+            proc_sei: String(r['Protocolo SEI'] || r['Prossesso SEI'] || r['PROC. SEI'] || '').trim(),
+            link: linkVal,
+            data_recebimento: String(r['Data Recebimento'] || '').trim(),
+            coordenadoria: String(r['Coordenadoria'] || '').trim(),
+            assunto: String(r['Assunto / Especificação'] || r['Especificacao'] || '').trim(),
+            tipo: String(r['Tipo'] || '').trim(),
+            status: String(r['Status'] || '').trim(),
+            prazo: String(r['Prazo'] || '').trim(),
+            etiqueta: String(r['Etiqueta'] || '').trim(),
+            atribuicao: String(r['Atribuição'] || r['Atribuicao'] || '').trim(),
+            data_envio: String(r['Data Envio'] || r['Data_Envio'] || '').trim(),
+            unidade_envio: String(r['Unidade Envio'] || r['Unidade_Envio'] || '').trim(),
+            documento_incluido: String(r['Documento Incluído'] || r['Documento_Incluido'] || '').trim(),
+            observacoes: String(r['Observações'] || r['Observacoes'] || '').trim(),
+            status_sei: String(r['Status SEI'] || '').trim(),
+            situacao_controle: String(r['Situação no Controle'] || r['SITUAÇÃO NO CONTROLE'] || '').trim(),
+        };
+    });
+
+    document.getElementById('fonte-dados').textContent = `Fonte: ${nomeFonte} (${DADOS.length} registros)`;
+    popularFiltros(DADOS);
+    recalcularKpis(DADOS);
+    renderTabela(DADOS);
+    aplicarFiltros();
+}
+
+// Carregamento automático de ./dados.xlsx (Vercel / servidor HTTP)
+fetch('./dados.xlsx')
+    .then(res => {
+        if (!res.ok) throw new Error('Arquivo dados.xlsx não encontrado');
+        return res.arrayBuffer();
+    })
+    .then(buf => carregarWorkbook(buf, 'dados.xlsx'))
+    .catch(() => {
+        document.getElementById('tbody-demandas').innerHTML = `
+            <tr><td colspan="12" class="py-12 text-center text-slate-500">
+                <i class="fa-regular fa-file-excel text-3xl mb-2 block text-emerald-600"></i>
+                Não foi possível carregar <code>dados.xlsx</code> automaticamente.<br>
+                <span class="text-[11px] text-slate-400">Se abriu o HTML direto do computador (file://), clique em <strong>Carregar .xlsx</strong> acima para selecionar a planilha.</span>
+            </td></tr>`;
+    });
+
+document.getElementById('input-xlsx-local').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        carregarWorkbook(ev.target.result, file.name);
+        showToast('Planilha carregada', `${file.name} carregada para consulta.`, 'success');
+    };
+    reader.readAsArrayBuffer(file);
+});
+
+document.getElementById('filtro-busca').addEventListener('input', aplicarFiltros);
+document.getElementById('filtro-status').addEventListener('change', aplicarFiltros);
+document.getElementById('filtro-situacao').addEventListener('change', aplicarFiltros);
+document.getElementById('btn-limpar-filtros').addEventListener('click', () => {
+    document.getElementById('filtro-busca').value = '';
+    document.getElementById('filtro-status').value = '';
+    document.getElementById('filtro-situacao').value = '';
+    aplicarFiltros();
+});
+
+document.getElementById('card-kpi-total').addEventListener('click', () => { document.getElementById('filtro-status').value = ''; aplicarFiltros(); });
+document.getElementById('card-kpi-andamento').addEventListener('click', () => { document.getElementById('filtro-status').value = 'EM ANDAMENTO'; aplicarFiltros(); });
+document.getElementById('card-kpi-pendente').addEventListener('click', () => { document.getElementById('filtro-status').value = 'PENDENTE'; aplicarFiltros(); });
+document.getElementById('card-kpi-arquivados').addEventListener('click', () => { document.getElementById('filtro-status').value = 'ARQUIVADO'; aplicarFiltros(); });
+
+// Delegação de eventos da tabela (Link SEI e Detalhes)
+const modalDet = document.getElementById('modal-detalhes');
+const modalLink = document.getElementById('modal-link-sei');
+
+document.getElementById('tbody-demandas').addEventListener('click', e => {
+    const btnLink = e.target.closest('.btn-abrir-link');
+    if (btnLink) {
+        const d = DADOS[Number(btnLink.dataset.idx)];
+        if (!d || !d.link) return;
+        let url = d.link;
+        if (!url.startsWith('http://') && !url.startsWith('https://')) url = 'https://' + url;
+        try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) {}
+        document.getElementById('view-link-proc').textContent = `#${d.id} — ${d.proc_sei}`;
+        document.getElementById('view-link-url').value = url;
+        document.getElementById('btn-abrir-sei-direto').href = url;
+        modalLink.classList.remove('hidden'); modalLink.classList.add('flex');
+        return;
+    }
+
+    const btnDet = e.target.closest('.btn-detalhes');
+    if (btnDet) {
+        const d = DADOS[Number(btnDet.dataset.idx)];
+        if (!d) return;
+        document.getElementById('det-id').textContent = '#' + d.id;
+        document.getElementById('det-proc').textContent = d.proc_sei || '—';
+        document.getElementById('det-receb').textContent = d.data_recebimento || '—';
+        document.getElementById('det-link').value = d.link || '—';
+        const abrirLink = document.getElementById('det-abrir-link');
+        if (d.link) {
+            abrirLink.href = d.link;
+            abrirLink.classList.remove('hidden');
+        } else {
+            abrirLink.classList.add('hidden');
+        }
+        document.getElementById('det-tipo').textContent = d.tipo || '—';
+        document.getElementById('det-assunto').textContent = d.assunto || '—';
+        document.getElementById('det-observacoes').textContent = d.observacoes || '—';
+        document.getElementById('det-coord').textContent = d.coordenadoria || '—';
+        document.getElementById('det-status').textContent = d.status || '—';
+        document.getElementById('det-prazo').textContent = d.prazo || '—';
+        document.getElementById('det-etiqueta').textContent = d.etiqueta || '—';
+        document.getElementById('det-atribuicao').textContent = d.atribuicao || '—';
+        document.getElementById('det-situacao').textContent = d.situacao_controle || '—';
+        document.getElementById('det-status-sei').textContent = d.status_sei || '—';
+        document.getElementById('det-unidade-envio').textContent = d.unidade_envio || '—';
+        document.getElementById('det-data-envio').textContent = d.data_envio || '—';
+        document.getElementById('det-documento').textContent = d.documento_incluido || '—';
+        modalDet.classList.remove('hidden'); modalDet.classList.add('flex');
+    }
+});
+
+function fecharDet() { modalDet.classList.add('hidden'); modalDet.classList.remove('flex'); }
+document.getElementById('modal-det-fechar').addEventListener('click', fecharDet);
+document.getElementById('modal-det-ok').addEventListener('click', fecharDet);
+modalDet.addEventListener('click', e => { if (e.target === modalDet) fecharDet(); });
+
+function fecharLink() { modalLink.classList.add('hidden'); modalLink.classList.remove('flex'); }
+document.getElementById('modal-link-fechar').addEventListener('click', fecharLink);
+document.getElementById('modal-link-cancelar').addEventListener('click', fecharLink);
+modalLink.addEventListener('click', e => { if (e.target === modalLink) fecharLink(); });
+
+document.getElementById('btn-copiar-link-url').addEventListener('click', () => {
+    const inp = document.getElementById('view-link-url');
+    inp.select();
+    navigator.clipboard.writeText(inp.value);
+    showToast('Copiado', 'Link copiado para a área de transferência.', 'success');
+});
+</script>
+</body>
+</html>
