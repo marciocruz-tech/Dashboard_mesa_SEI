@@ -517,8 +517,8 @@ function carregarWorkbook(arrayBuffer, nomeFonte) {
     aplicarFiltros();
 }
 
-// Carregamento automático de ./dados.xlsx (Vercel / servidor HTTP)
-fetch('./dados.xlsx')
+// Carregamento automático de ./dados.xlsx (Vercel / servidor HTTP) sem cache
+fetch('./dados.xlsx?v=' + Date.now(), { cache: 'no-store' })
     .then(res => {
         if (!res.ok) throw new Error('Arquivo dados.xlsx não encontrado');
         return res.arrayBuffer();
