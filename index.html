@@ -517,20 +517,31 @@ function carregarWorkbook(arrayBuffer, nomeFonte) {
     aplicarFiltros();
 }
 
-// Carregamento automático de ./dados.xlsx (Vercel / servidor HTTP) sem cache
-fetch('./dados.xlsx?v=' + Date.now(), { cache: 'no-store' })
+// Carregamento automático em tempo real direto do GitHub (com fallback para ./dados.xlsx local)
+const urlGitHub = 'https://raw.githubusercontent.com/marciocruz-tech/Dashboard_mesa_SEI/main/dados.xlsx?v=' + Date.now();
+const urlLocal = './dados.xlsx?v=' + Date.now();
+
+fetch(urlGitHub, { cache: 'no-store' })
     .then(res => {
-        if (!res.ok) throw new Error('Arquivo dados.xlsx não encontrado');
+        if (!res.ok) throw new Error('GitHub raw indisponível');
         return res.arrayBuffer();
     })
-    .then(buf => carregarWorkbook(buf, 'dados.xlsx'))
+    .then(buf => carregarWorkbook(buf, 'GitHub (Tempo Real)'))
     .catch(() => {
-        document.getElementById('tbody-demandas').innerHTML = `
-            <tr><td colspan="12" class="py-12 text-center text-slate-500">
-                <i class="fa-regular fa-file-excel text-3xl mb-2 block text-emerald-600"></i>
-                Não foi possível carregar <code>dados.xlsx</code> automaticamente.<br>
-                <span class="text-[11px] text-slate-400">Se abriu o HTML direto do computador (file://), clique em <strong>Carregar .xlsx</strong> acima para selecionar a planilha.</span>
-            </td></tr>`;
+        fetch(urlLocal, { cache: 'no-store' })
+            .then(res => {
+                if (!res.ok) throw new Error('Arquivo dados.xlsx não encontrado');
+                return res.arrayBuffer();
+            })
+            .then(buf => carregarWorkbook(buf, 'dados.xlsx'))
+            .catch(() => {
+                document.getElementById('tbody-demandas').innerHTML = `
+                    <tr><td colspan="12" class="py-12 text-center text-slate-500">
+                        <i class="fa-regular fa-file-excel text-3xl mb-2 block text-emerald-600"></i>
+                        Não foi possível carregar <code>dados.xlsx</code> automaticamente.<br>
+                        <span class="text-[11px] text-slate-400">Se abriu o HTML direto do computador (file://), clique em <strong>Carregar .xlsx</strong> acima para selecionar a planilha.</span>
+                    </td></tr>`;
+            });
     });
 
 document.getElementById('input-xlsx-local').addEventListener('change', e => {
