@@ -151,8 +151,13 @@
                 <option value="TODOS_INCLUINDO_ARQUIVADOS">Todos os Processos</option>
                 <option disabled class="text-slate-300">──────────</option>
             </select>
-            <select id="filtro-situacao" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500 min-w-[195px]">
-                <option value="">Situação Controle: Todas</option>
+            <select id="filtro-situacao" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500 min-w-[180px]">
+                <option value="">Entrada / Situação: Todas</option>
+            </select>
+            <select id="filtro-ordem" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-detran-500" title="Ordem de exibição">
+                <option value="antigo" selected>Ordem: Mais antigo primeiro</option>
+                <option value="recente">Ordem: Mais recente primeiro</option>
+                <option value="id_desc">Ordem: Maior ID</option>
             </select>
             <button type="button" id="btn-limpar-filtros" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 whitespace-nowrap"><i class="fa-solid fa-filter-circle-xmark mr-1"></i>Limpar</button>
             <label class="text-xs px-3 py-1.5 rounded-lg border border-detran-200 bg-detran-50 text-detran-700 hover:bg-detran-100 font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5" title="Opcional: carregar manualmente um arquivo .xlsx local">
@@ -379,12 +384,38 @@ function popularFiltros(rows) {
 
     const selSit = document.getElementById('filtro-situacao');
     while (selSit.options.length > 1) selSit.remove(1);
+    const datas = [...new Set(rows.map(r => r.data_entrada).filter(Boolean))].sort((a, b) => {
+        return a.split('/').reverse().join('-').localeCompare(b.split('/').reverse().join('-'));
+    });
+    datas.forEach(dt => {
+        const opt = document.createElement('option');
+        opt.value = 'DATA:' + dt;
+        opt.textContent = 'Entrada: ' + dt;
+        selSit.appendChild(opt);
+    });
     const sits = [...new Set(rows.map(r => r.situacao_controle).filter(Boolean))].sort();
+    if (datas.length && sits.length) {
+        const sep = document.createElement('option');
+        sep.disabled = true;
+        sep.textContent = '──────────';
+        selSit.appendChild(sep);
+    }
     sits.forEach(s => {
         const opt = document.createElement('option');
-        opt.value = s;
+        opt.value = 'SIT:' + s;
         opt.textContent = s;
         selSit.appendChild(opt);
+    });
+}
+
+function ordenarDados() {
+    const modo = document.getElementById('filtro-ordem').value || 'antigo';
+    DADOS.sort((a, b) => {
+        if (modo === 'id_desc') return Number(b.id) - Number(a.id);
+        const da = (a.data_entrada || '').split('/').reverse().join('-');
+        const db = (b.data_entrada || '').split('/').reverse().join('-');
+        if (da !== db) return modo === 'antigo' ? da.localeCompare(db) : db.localeCompare(da);
+        return modo === 'antigo' ? Number(a.id) - Number(b.id) : Number(b.id) - Number(a.id);
     });
 }
 
@@ -449,7 +480,7 @@ function renderTabela(rows) {
 function aplicarFiltros() {
     const q = (document.getElementById('filtro-busca').value || '').toLowerCase().trim();
     const st = (document.getElementById('filtro-status').value || '').toUpperCase();
-    const sit = (document.getElementById('filtro-situacao').value || '').toUpperCase();
+    const sitVal = document.getElementById('filtro-situacao').value || '';
     let visiveis = 0;
 
     document.querySelectorAll('.demanda-row').forEach(tr => {
@@ -463,11 +494,13 @@ function aplicarFiltros() {
         else if (st.includes('ARQUIV')) matchStatus = isArq;
         else matchStatus = rowStatus === st;
 
-        const matchSit = !sit || (d.situacao_controle || '').toUpperCase() === sit;
+        let matchSit = true;
+        if (sitVal.startsWith('DATA:')) matchSit = (d.data_entrada || '') === sitVal.slice(5);
+        else if (sitVal.startsWith('SIT:')) matchSit = (d.situacao_controle || '') === sitVal.slice(4);
         const texto = [
             d.id, d.proc_sei, d.link, d.assunto, d.coordenadoria,
             d.etiqueta, d.status, d.atribuicao, d.unidade_envio,
-            d.observacoes, d.situacao_controle
+            d.observacoes, d.situacao_controle, d.data_entrada
         ].join(' ').toLowerCase();
         const matchBusca = !q || texto.includes(q);
 
@@ -507,12 +540,14 @@ function carregarWorkbook(arrayBuffer, nomeFonte) {
             observacoes: String(r['Observações'] || r['Observacoes'] || '').trim(),
             status_sei: String(r['Status SEI'] || '').trim(),
             situacao_controle: String(r['Situação no Controle'] || r['SITUAÇÃO NO CONTROLE'] || '').trim(),
+            data_entrada: String(r['Data Entrada'] || '').trim(),
         };
     });
 
     document.getElementById('fonte-dados').textContent = `Fonte: ${nomeFonte} (${DADOS.length} registros)`;
     popularFiltros(DADOS);
     recalcularKpis(DADOS);
+    ordenarDados();
     renderTabela(DADOS);
     aplicarFiltros();
 }
@@ -558,10 +593,14 @@ document.getElementById('input-xlsx-local').addEventListener('change', e => {
 document.getElementById('filtro-busca').addEventListener('input', aplicarFiltros);
 document.getElementById('filtro-status').addEventListener('change', aplicarFiltros);
 document.getElementById('filtro-situacao').addEventListener('change', aplicarFiltros);
+document.getElementById('filtro-ordem').addEventListener('change', () => { ordenarDados(); renderTabela(DADOS); aplicarFiltros(); });
 document.getElementById('btn-limpar-filtros').addEventListener('click', () => {
     document.getElementById('filtro-busca').value = '';
     document.getElementById('filtro-status').value = '';
     document.getElementById('filtro-situacao').value = '';
+    document.getElementById('filtro-ordem').value = 'antigo';
+    ordenarDados();
+    renderTabela(DADOS);
     aplicarFiltros();
 });
 
